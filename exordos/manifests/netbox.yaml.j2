@@ -1,0 +1,309 @@
+name: netbox
+tags:
+- user
+description: 'IPAM and DCIM source of truth for network teams: model sites, racks, devices, cables, IP addresses, VLANs and circuits.'
+schema_version: 1
+version: "{{ version }}"
+api_version: v1
+requirements:
+  core:
+    from_version: 0.6.8
+  dbaas:
+    from_version: 2.2.4
+  ecosystem_realm:
+    from_version: 0.6.8
+imports:
+  var_default_cores:
+    element: $core
+    kind: resource
+    link: $core.vs.variables.$default_cores
+  var_default_ram:
+    element: $core
+    kind: resource
+    link: $core.vs.variables.$default_ram
+  pg18:
+    element: $dbaas
+    kind: resource
+    link: $dbaas.types.postgres.versions.$pg18
+  core_lb:
+    element: $core
+    kind: resource
+    link: $core.network.lb.$core_lb
+  var_realm_ingress_ipv4:
+    element: $ecosystem_realm
+    link: $core.vs.variables.$realm_ingress_ipv4
+    kind: resource
+resources:
+  $core.compute.nodes:
+    netbox_node:
+      name: netbox
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      cores: $netbox.imports.$var_default_cores:value
+      ram: $netbox.imports.$var_default_ram:value
+      disk_spec:
+        kind: disks
+        disks:
+        - size: 10
+          image: "{{ images.netbox }}"
+          label: root
+        - size: $core.vs.variables.$netbox_data_disk_size:value
+          label: data
+  $core.vs.variables:
+    netbox_realm_ingress_ipv4:
+      name: netbox_realm_ingress_ipv4
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      setter:
+        kind: selector
+        selector_strategy: latest
+    netbox_realm_public_scheme:
+      name: netbox_realm_public_scheme
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      setter:
+        kind: selector
+        selector_strategy: latest
+    netbox_realm_public_record:
+      name: netbox_realm_public_record
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      setter:
+        kind: selector
+        selector_strategy: latest
+      tags:
+      - user
+    netbox_data_disk_size:
+      name: netbox_data_disk_size
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      setter:
+        kind: selector
+        selector_strategy: latest
+  $core.vs.values:
+    netbox_realm_ingress_ipv4:
+      name: netbox_realm_ingress_ipv4
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      variable: $core.vs.variables.$netbox_realm_ingress_ipv4:uuid
+      value: $netbox.imports.$var_realm_ingress_ipv4:value
+    netbox_realm_public_scheme:
+      name: netbox_realm_public_scheme
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      variable: $core.vs.variables.$netbox_realm_public_scheme:uuid
+      value: https
+    netbox_realm_public_record:
+      name: netbox_realm_public_record
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      variable: $core.vs.variables.$netbox_realm_public_record:uuid
+      value: netbox
+    netbox_data_disk_size:
+      name: netbox data disk size
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      value: 10
+      variable: $core.vs.variables.$netbox_data_disk_size:uuid
+  $core.config.configs:
+    netbox_env:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      path: /etc/netbox/netbox.env
+      target:
+        kind: node
+        node: $core.compute.nodes.$netbox_node:uuid
+      owner: root
+      group: app
+      mode: '0640'
+      on_change:
+        kind: shell
+        command: systemctl restart 'exordos_srv_netbox-*'
+      body:
+        kind: text
+        content: |
+          f"
+          # External domain for the NetBox UI; when unset the realm's published address (EXORDOS_PUBLIC_URL) is used for ALLOWED_HOSTS and CSRF_TRUSTED_ORIGINS.
+          # domain: the deployer's own domain - none yet; the address the realm publishes the application at is EXORDOS_PUBLIC_URL.
+          # Username of the initial administrator created on first boot.
+          NETBOX_SUPERUSER_NAME=admin
+          # Email address recorded for the initial administrator.
+          NETBOX_SUPERUSER_EMAIL=admin@example.com
+          # Switched off (the plan's dependencies). ISOLATED_DEPLOYMENT is
+          # the single switch for: census reporting to NetBox Labs, the
+          # release check against GitHub, the NetBox Copilot AI assistant,
+          # the plugin catalog (api.netbox.oss.netboxlabs.com) and the
+          # internet dashboard widgets. render_configuration.py maps it
+          # into configuration.py, alongside CENSUS_REPORTING_ENABLED and
+          # COPILOT_ENABLED pinned off.
+          ISOLATED_DEPLOYMENT=True
+          # RELEASE_CHECK_URL: left unset - off without it.
+          # SENTRY_ENABLED: left unset - off without it (Sentry error reporting).
+          # EMAIL: left unset - off without it (SMTP email).
+          # REMOTE_AUTH_ENABLED: left unset - off without it (external auth:
+          # LDAP, SAML/social-auth, header remote auth all stay off).
+          # Switched off (the plan's dependencies): Google Maps links for site locations.
+          MAPS_URL=''
+          NETBOX_DATABASE_HOST='{$dbaas.types.postgres.instances.$netbox_postgres:join(ipsv4)}'
+          NETBOX_DATABASE_NAME='{$dbaas.types.postgres.instances.$netbox_postgres.databases.$netbox_postgres_db:name}'
+          NETBOX_DATABASE_PORT='5432'
+          NETBOX_DATABASE_USER='{$dbaas.types.postgres.instances.$netbox_postgres.users.$netbox_postgres_user:name}'
+          NETBOX_DATABASE_PASSWORD='{$core.secret.passwords.$netbox_postgres_password:value}'
+          REDIS_HOST='127.0.0.1'
+          REDIS_PORT='6379'
+          REDIS_PASSWORD='{$core.secret.passwords.$netbox_redis_password:value}'
+          NETBOX_SECRET_KEY='{$core.secret.passwords.$netbox_secret_netbox_secret_key:value}'
+          NETBOX_API_TOKEN_PEPPER='{$core.secret.passwords.$netbox_secret_netbox_api_token_pepper:value}'
+          NETBOX_SUPERUSER_PASSWORD='{$core.secret.passwords.$netbox_secret_netbox_superuser_password:value}'
+          # The address users open the application at, as the realm publishes it: its base URL, allowed hosts and origins.
+          EXORDOS_PUBLIC_URL='{$core.vs.variables.$netbox_realm_public_scheme:value}://{$core.dns.domains.records.$netbox_dns:full_name}'
+          "
+    netbox_redis_conf:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      path: /etc/redis/elementizer.conf
+      target:
+        kind: node
+        node: $core.compute.nodes.$netbox_node:uuid
+      owner: redis
+      group: redis
+      mode: '0640'
+      on_change:
+        kind: shell
+        command: systemctl try-restart redis-server
+      body:
+        kind: text
+        content: |
+          f"
+          requirepass {$core.secret.passwords.$netbox_redis_password:value}
+          "
+  $core.em.services:
+    netbox_web:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      name: netbox-web
+      path: /usr/local/libexec/elementizer/netbox/run.sh . gunicorn --pythonpath netbox --bind 0.0.0.0:8001 --workers 5 --threads 3 --timeout 120 netbox.wsgi_exordos:application
+      user: app
+      target:
+        kind: node
+        node: $core.compute.nodes.$netbox_node:uuid
+      service_type:
+        kind: simple
+        count: 1
+      target_status: enabled
+    netbox_worker:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      name: netbox-worker
+      path: /usr/local/libexec/elementizer/netbox/run.sh . python netbox/manage.py rqworker high default low
+      user: app
+      target:
+        kind: node
+        node: $core.compute.nodes.$netbox_node:uuid
+      service_type:
+        kind: simple
+        count: 1
+      target_status: enabled
+  $netbox.imports.$core_lb.backend_pools:
+    netbox_ui_pool:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      parent: $netbox.imports.$core_lb:uuid
+      endpoints:
+      - kind: host
+        host: $core.compute.nodes.$netbox_node:default_network:ipv4
+        port: 8001
+        weight: 1
+  $core.dns.domains.records:
+    netbox_dns:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      domain: b8617d7e-7ad0-4bd3-9cf4-4ee2b7a886b8
+      type: A
+      record:
+        kind: A
+        name: $core.vs.variables.$netbox_realm_public_record:value
+        address: $core.vs.variables.$netbox_realm_ingress_ipv4:value
+  $netbox.imports.$core_lb.vhosts:
+    netbox_http:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      parent: $netbox.imports.$core_lb:uuid
+      domains:
+      - $core.dns.domains.records.$netbox_dns:full_name
+      protocol: http
+      port: 80
+  $core.network.lb.$core_lb.vhosts.$netbox_http.routes:
+    netbox_ui_route:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      parent: $core.network.lb.$core_lb.vhosts.$netbox_http:uuid
+      condition:
+        kind: prefix
+        value: /
+        allowed_ips:
+        - 0.0.0.0/0
+        actions:
+        - kind: backend
+          pool: $core.network.lb.$core_lb.backend_pools.$netbox_ui_pool:uuid
+          protocol:
+            kind: http
+        modifiers:
+        - kind: auto_header
+          headers:
+          - Host
+          - X-Forwarded-For
+          - X-Forwarded-Port
+          - X-Forwarded-Proto
+          - X-Forwarded-Prefix
+  $core.secret.passwords:
+    netbox_redis_password:
+      name: netbox_redis_password
+      description: netbox redis password
+      constructor:
+        kind: plain
+      method: AUTO_HEX
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+    netbox_postgres_password:
+      name: netbox_postgres_password
+      description: netbox database password
+      constructor:
+        kind: plain
+      method: AUTO_HEX
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+    netbox_secret_netbox_secret_key:
+      name: netbox_secret_netbox_secret_key
+      description: netbox NETBOX_SECRET_KEY
+      constructor:
+        kind: plain
+      method: AUTO_HEX
+      default_length: 64
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+    netbox_secret_netbox_api_token_pepper:
+      name: netbox_secret_netbox_api_token_pepper
+      description: netbox NETBOX_API_TOKEN_PEPPER
+      constructor:
+        kind: plain
+      method: AUTO_HEX
+      default_length: 64
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+    netbox_secret_netbox_superuser_password:
+      name: netbox_secret_netbox_superuser_password
+      description: netbox NETBOX_SUPERUSER_PASSWORD
+      constructor:
+        kind: plain
+      method: AUTO_HEX
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+  $dbaas.types.postgres.instances:
+    netbox_postgres:
+      name: netbox-postgres
+      nodes_number: 1
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      cpu: 1
+      ram: 1024
+      disk_size: 15
+      version: $netbox.imports.$pg18:uuid
+  $dbaas.types.postgres.instances.$netbox_postgres.users:
+    netbox_postgres_user:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      name: netbox_postgres_user
+      password: $core.secret.passwords.$netbox_postgres_password:value
+      instance: $dbaas.types.postgres.instances.$netbox_postgres:uuid
+  $dbaas.types.postgres.instances.$netbox_postgres.databases:
+    netbox_postgres_db:
+      project_id: 12345678-c625-4fee-81d5-f691897b8142
+      name: netbox_postgres_db
+      owner: $dbaas.types.postgres.instances.$netbox_postgres.users.$netbox_postgres_user:uuid
+      instance: $dbaas.types.postgres.instances.$netbox_postgres:uuid
+exports:
+  var_netbox_realm_ingress_ipv4:
+    link: $core.vs.variables.$netbox_realm_ingress_ipv4
+  var_netbox_realm_public_scheme:
+    link: $core.vs.variables.$netbox_realm_public_scheme
+  var_netbox_realm_public_record:
+    link: $core.vs.variables.$netbox_realm_public_record
+  elementizer_publication_pool_netbox_ui_pool:
+    link: $core.network.lb.$core_lb.backend_pools.$netbox_ui_pool

@@ -1,0 +1,352 @@
+{
+  "format": 1,
+  "element_name": "netbox",
+  "element_version": "4.7.6",
+  "plan": {
+    "element_description": "IPAM and DCIM source of truth for network teams: model sites, racks, devices, cables, IP addresses, VLANs and circuits.",
+    "source_path": ".",
+    "variables": {
+      "domain": {
+        "secret": false,
+        "default": null,
+        "description": "External domain for the NetBox UI; when unset the realm's published address (EXORDOS_PUBLIC_URL) is used for ALLOWED_HOSTS and CSRF_TRUSTED_ORIGINS."
+      },
+      "NETBOX_SECRET_KEY": {
+        "secret": true,
+        "default": null,
+        "description": "Django SECRET_KEY (at least 50 chars); generated per deployment, used for sessions and crypto."
+      },
+      "NETBOX_SUPERUSER_NAME": {
+        "secret": false,
+        "default": "admin",
+        "description": "Username of the initial administrator created on first boot."
+      },
+      "NETBOX_SUPERUSER_EMAIL": {
+        "secret": false,
+        "default": "admin@example.com",
+        "description": "Email address recorded for the initial administrator."
+      },
+      "NETBOX_API_TOKEN_PEPPER": {
+        "secret": true,
+        "default": null,
+        "description": "Pepper for v2 API token hashing (API_TOKEN_PEPPERS {1: ...}); never rotate once tokens exist."
+      },
+      "NETBOX_SUPERUSER_PASSWORD": {
+        "secret": true,
+        "default": null,
+        "description": "Password of the initial administrator; generated per deployment."
+      }
+    },
+    "dependencies": [
+      {
+        "env": {
+          "NETBOX_DATABASE_HOST": "host",
+          "NETBOX_DATABASE_NAME": "database",
+          "NETBOX_DATABASE_PORT": "port",
+          "NETBOX_DATABASE_USER": "user",
+          "NETBOX_DATABASE_PASSWORD": "password"
+        },
+        "need": "PostgreSQL database",
+        "note": "NetBox's only data store; Django ORM via psycopg 3 (psycopg[c,pool]); the rendered configuration.py maps these env vars into DATABASES['default'].",
+        "class": "database",
+        "disable": [],
+        "element": "dbaas",
+        "fallback": "",
+        "provides": "postgres",
+        "required": true,
+        "satisfied_by": "catalog"
+      },
+      {
+        "env": {
+          "REDIS_HOST": "host",
+          "REDIS_PORT": "port",
+          "REDIS_PASSWORD": "password"
+        },
+        "need": "Redis for job queue and cache",
+        "note": "django-rq tasks on DB 0 and Django caching on DB 1 of the one instance (the product guide's prescribed layout for the fallback); configuration.py reads host/port/password and fixes the two DB numbers.",
+        "class": "broker",
+        "disable": [],
+        "element": "",
+        "fallback": "redis",
+        "provides": "redis",
+        "required": true,
+        "satisfied_by": "fallback"
+      },
+      {
+        "env": {},
+        "need": "Census reporting to NetBox Labs",
+        "note": "Periodic anonymous census; switched off by ISOLATED_DEPLOYMENT (configuration.py reads it from the environment).",
+        "class": "telemetry",
+        "disable": [
+          {
+            "name": "ISOLATED_DEPLOYMENT",
+            "when": "run",
+            "value": "True"
+          }
+        ],
+        "element": "",
+        "fallback": "",
+        "provides": "",
+        "required": false,
+        "satisfied_by": "disabled"
+      },
+      {
+        "env": {},
+        "need": "Release check (update check against GitHub)",
+        "note": "RELEASE_CHECK_URL is unset by default and ISOLATED_DEPLOYMENT also suppresses the check.",
+        "class": "telemetry",
+        "disable": [
+          {
+            "name": "ISOLATED_DEPLOYMENT",
+            "when": "run",
+            "value": "True"
+          },
+          {
+            "name": "RELEASE_CHECK_URL",
+            "when": "run",
+            "value": null
+          }
+        ],
+        "element": "",
+        "fallback": "",
+        "provides": "",
+        "required": false,
+        "satisfied_by": "disabled"
+      },
+      {
+        "env": {},
+        "need": "Sentry error reporting",
+        "note": "SENTRY_ENABLED defaults to False; left unset.",
+        "class": "telemetry",
+        "disable": [
+          {
+            "name": "SENTRY_ENABLED",
+            "when": "run",
+            "value": null
+          }
+        ],
+        "element": "",
+        "fallback": "",
+        "provides": "",
+        "required": false,
+        "satisfied_by": "disabled"
+      },
+      {
+        "env": {},
+        "need": "NetBox Copilot AI assistant",
+        "note": "Loads JavaScript from static.copilot.netboxlabs.ai; context_processors gates COPILOT_ENABLED on not ISOLATED_DEPLOYMENT, so the single switch disables it.",
+        "class": "ai",
+        "disable": [
+          {
+            "name": "ISOLATED_DEPLOYMENT",
+            "when": "run",
+            "value": "True"
+          }
+        ],
+        "element": "",
+        "fallback": "",
+        "provides": "",
+        "required": false,
+        "satisfied_by": "disabled"
+      },
+      {
+        "env": {},
+        "need": "Plugin catalog (api.netbox.oss.netboxlabs.com)",
+        "note": "Outbound plugin-catalog calls; PLUGINS is empty by default and ISOLATED_DEPLOYMENT blocks the catalog.",
+        "class": "other",
+        "disable": [
+          {
+            "name": "ISOLATED_DEPLOYMENT",
+            "when": "run",
+            "value": "True"
+          }
+        ],
+        "element": "",
+        "fallback": "",
+        "provides": "",
+        "required": false,
+        "satisfied_by": "disabled"
+      },
+      {
+        "env": {},
+        "need": "SMTP email",
+        "note": "EMAIL left unset; NetBox runs without outbound mail.",
+        "class": "email",
+        "disable": [
+          {
+            "name": "EMAIL",
+            "when": "run",
+            "value": null
+          }
+        ],
+        "element": "",
+        "fallback": "",
+        "provides": "",
+        "required": false,
+        "satisfied_by": "disabled"
+      },
+      {
+        "env": {},
+        "need": "External authentication (LDAP, SAML/social-auth, REMOTE_AUTH)",
+        "note": "All off by default (REMOTE_AUTH_ENABLED=False, no SOCIAL_AUTH_* or LDAP backend configured); local auth and API tokens remain.",
+        "class": "auth",
+        "disable": [
+          {
+            "name": "REMOTE_AUTH_ENABLED",
+            "when": "run",
+            "value": null
+          }
+        ],
+        "element": "",
+        "fallback": "",
+        "provides": "",
+        "required": false,
+        "satisfied_by": "disabled"
+      },
+      {
+        "env": {},
+        "need": "Google Maps links for site locations",
+        "note": "UI-only links to maps.google.com; configuration.py sets MAPS_URL from the environment and an empty value renders plain addresses.",
+        "class": "other",
+        "disable": [
+          {
+            "name": "MAPS_URL",
+            "when": "run",
+            "value": ""
+          }
+        ],
+        "element": "",
+        "fallback": "",
+        "provides": "",
+        "required": false,
+        "satisfied_by": "disabled"
+      }
+    ],
+    "services": [
+      {
+        "name": "web",
+        "root": false,
+        "ports": [
+          8001
+        ],
+        "command": "gunicorn --pythonpath netbox --bind 0.0.0.0:8001 --workers 5 --threads 3 --timeout 120 netbox.wsgi_exordos:application",
+        "ui_port": 8001,
+        "workdir": ".",
+        "root_reason": ""
+      },
+      {
+        "name": "worker",
+        "root": false,
+        "ports": [],
+        "command": "python netbox/manage.py rqworker high default low",
+        "ui_port": null,
+        "workdir": ".",
+        "root_reason": ""
+      }
+    ],
+    "setup": {
+      "guides": [
+        "python",
+        "django",
+        "netbox"
+      ],
+      "runtime": "python3.12",
+      "state_dirs": [
+        {
+          "path": "/var/lib/netbox/media",
+          "what": "user-uploaded attachments and images (MEDIA_ROOT)",
+          "owner": ""
+        },
+        {
+          "path": "/var/lib/netbox/reports",
+          "what": "user-defined reports (REPORTS_ROOT)",
+          "owner": ""
+        },
+        {
+          "path": "/var/lib/netbox/scripts",
+          "what": "user-defined scripts (SCRIPTS_ROOT)",
+          "owner": ""
+        }
+      ],
+      "static_root": "",
+      "build_runtimes": [],
+      "data_disk_size": 10,
+      "system_packages": [
+        "libpq-dev",
+        "libxml2-dev",
+        "libxslt1-dev",
+        "libffi-dev",
+        "libssl-dev",
+        "zlib1g-dev"
+      ],
+      "install_commands": [
+        "pip install -r requirements.txt",
+        "pip install whitenoise",
+        "cat > netbox/netbox/wsgi_exordos.py <<'PYEOF'\nfrom urllib.parse import urlsplit\n\nfrom django.conf import settings\nfrom whitenoise import WhiteNoise\n\nfrom netbox.wsgi import application\n\napplication = WhiteNoise(application, root=settings.STATIC_ROOT, prefix=urlsplit(settings.STATIC_URL).path)\nPYEOF",
+        "python netbox/manage.py collectstatic --noinput"
+      ],
+      "migrate_commands": [
+        "python netbox/manage.py upgrade --no-input --skip-static",
+        "python netbox/manage.py shell -c \"import os; from django.contrib.auth import get_user_model; U = get_user_model(); n = os.environ['NETBOX_SUPERUSER_NAME']; U.objects.filter(username=n).exists() or U.objects.create_superuser(username=n, email=os.environ.get('NETBOX_SUPERUSER_EMAIL', 'admin@example.com'), password=os.environ['NETBOX_SUPERUSER_PASSWORD'])\""
+      ]
+    }
+  },
+  "fingerprint": {
+    "files": {
+      ".github/workflows/ci.yml": "86a932fc4c38354b68f4ee7223272b39a9a464718ff1d6943931e9f884e4ac95",
+      ".github/workflows/claude-issue-triage.yml": "1616d05bffd4c46987614db79a45e59106d47742dd1235aa9f2621fb949cc172",
+      ".github/workflows/claude.yml": "ee6e1b5852fd732c2db2abbef83efc23ba3202cd5cd2649a33797168a16d3c4d",
+      ".github/workflows/close-incomplete-issues.yml": "3b4da63f620c6ad11558b062a354b4ea2a14aabcc2c7e1d4c256fa040aa59a0d",
+      ".github/workflows/close-stale-issues.yml": "8a717e39bfe0f68c1cb875addaef7dd4bbdd2152449d40ceaaff4bd3b3875d29",
+      ".github/workflows/codeql.yml": "82f06e333833cf629a13393f739dc78fcbcabdef38cc5ed8a91c29a68c59ae7e",
+      ".github/workflows/enforce-issue-labels.yml": "a65cce2c5efe907bbb704614341c09b04f2a0143d5f087cbc5178b27f7f3d8e2",
+      ".github/workflows/enforce-milestone.yml": "5c6282d0d013fb17ccf57854ea78717e836a455b9b12b96317b84596860b57d8",
+      ".github/workflows/lock-threads.yml": "8ddff3381cce54bac595d15b661eaba0c0f39894b4869f439eabf3a829e48d0a",
+      ".github/workflows/release.yml": "e77efc91307c5521d729468987d63b7fc65175916caf2ecff455bac5ce786296",
+      ".github/workflows/update-translation-strings.yml": "d860c6fe56665741950976bdfd906dcb56c045649736bc0e5b4416fe723ba450",
+      ".github/workflows/vouch-check-pr.yml": "cd894fa04407cad80504d3e2cfce58b960373af5d0be2e8222e8dd4f7a92abd8",
+      ".github/workflows/vouch-manage-by-discussion.yml": "be31d85dc0ad91acd32496af7d666ad29ef88f07e2871426f03f29730219172e",
+      "contrib/netbox.env": "7dd65babee3ca425c01efb3f957d05fcc2b4ae7cf359bffdf492b40999b860e0",
+      "netbox/project-static/netbox-graphiql/package.json": "202e31efe08374ec1d48a6d7d44b4d554102cbf589dc609804cd4da2d009ddef",
+      "netbox/project-static/package.json": "f5482ea1fd60d3d7f147b5458bcd9ae0f3f89599083794b94125798e82d4be1e",
+      "netbox/project-static/yarn.lock": "b97418e2e8f144d464e865a0701ad17bfe8782f3d519c85818793f34d8483707",
+      "pyproject.toml": "333158cdebb1aef70134423045edb7a9c703a7e42628918c9ab77aec72f168da",
+      "requirements.txt": "8aee176c1cb97d0ccf8260525b450866fa750b3e4b83301c9b5fb0f9f74dec16",
+      "requirements_testing.txt": "4a9c531f84c9a0f20152ee1fa509102612384e24f993f9bdfc3d5877bb39d0c5"
+    },
+    "settings": [
+      "ANTHROPIC_API_KEY",
+      "ANTHROPIC_MODEL",
+      "DJANGO_SETTINGS_MODULE",
+      "GITHUB_EVENT_PATH",
+      "GITHUB_REPOSITORY",
+      "NETBOX_CONFIGURATION",
+      "NETBOX_ROOT",
+      "NETBOX_SMOKETEST_API_TOKEN_PEPPER",
+      "NETBOX_SMOKETEST_BASE",
+      "NETBOX_SMOKETEST_SECRET_KEY",
+      "POSTGRES_DB",
+      "POSTGRES_HOST",
+      "POSTGRES_PASSWORD",
+      "POSTGRES_PORT",
+      "POSTGRES_USER",
+      "PYTHON",
+      "QUERY_PROMPT",
+      "QUERY_STRING",
+      "REDIS_CACHING_DATABASE",
+      "REDIS_HOST",
+      "REDIS_PASSWORD",
+      "REDIS_PORT",
+      "REDIS_TASKS_DATABASE",
+      "RELEASES_PATH",
+      "SKIP_QUERY_COUNTS",
+      "TEMPLATES_PATH",
+      "TRIAGE_PROMPT"
+    ],
+    "settings_classes": []
+  },
+  "source": {
+    "url": "https://github.com/netbox-community/netbox/archive/refs/tags/v4.7.6.tar.gz",
+    "ref": ""
+  }
+}
